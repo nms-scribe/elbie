@@ -33,30 +33,6 @@ fn transform_and_analyze_accept_lines() {
 }
 
 #[test]
-fn csv_output_can_be_piped_into_another_command() {
-    let csv = success(&["validate", "--format", "csv", "mi", "bi"], b"");
-    let result = success(&["transform", "--target", "plural", "--replace-word", "true", "--file", "-"], csv.as_bytes());
-    assert!(result.contains("/mibi/"));
-    assert!(result.contains("/bibi/"));
-}
-
-#[test]
-fn csv_from_stdin_preserves_lexicon_fields() {
-    let actual = success(&["lexicon", "--spelling", "0", "--file", "-", "--format", "csv"], include_bytes!("../lexicons/elven-numbers-in-goblin.csv"));
-    let expected = success(&["lexicon", "--spelling", "0", "--file", "lexicons/elven-numbers-in-goblin.csv", "--format", "csv"], b"");
-    assert_eq!(actual, expected);
-}
-
-#[test]
-fn stdin_cannot_be_consumed_twice() {
-    for args in [["validate", "--stdin", "--file", "-"], ["validate", "--file=-", "--file", "-"]] {
-        let output = goblin(&args, b"");
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("standard input"));
-    }
-}
-
-#[test]
 fn empty_input_and_read_errors_are_reported() {
     let empty = goblin(&["validate", "--stdin"], b" \r\n\n");
     assert!(!empty.status.success());

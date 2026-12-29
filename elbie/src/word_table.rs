@@ -56,7 +56,7 @@ pub(crate) struct WordTable {
 }
 
 impl WordTable {
-    pub(crate) fn read<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn read_csv_from_path<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn Error>> {
         Self::read_csv(File::open(path)?)
     }
 
@@ -104,6 +104,17 @@ impl WordTable {
                   entries })
     }
 
+    pub(crate) fn read_lines(&mut self, input: impl BufRead) -> io::Result<()> {
+        for line in input.lines() {
+            let line = line?;
+            let word = line.trim().trim_matches('/');
+            if !word.is_empty() {
+                self.entries.push(WordTableEntry::new(word.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) const fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -120,17 +131,6 @@ impl WordTable {
         for word in words {
             self.entries.push(WordTableEntry::new(word.clone()));
         }
-    }
-
-    pub(crate) fn add_lines(&mut self, input: impl BufRead) -> io::Result<()> {
-        for line in input.lines() {
-            let line = line?;
-            let word = line.trim().trim_matches('/');
-            if !word.is_empty() {
-                self.entries.push(WordTableEntry::new(word.to_owned()));
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn add_attribute(&mut self, name: String) {

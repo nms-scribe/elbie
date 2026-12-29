@@ -4,6 +4,7 @@ use crate::cli_functions::ValidateOption;
 use crate::cli_functions::analyze_words;
 use crate::cli_functions::format_lexicon;
 use crate::cli_functions::generate_words;
+use crate::cli_functions::read_words;
 use crate::cli_functions::show_phonemes;
 use crate::cli_functions::show_spelling;
 use crate::cli_functions::transform_words;
@@ -13,7 +14,6 @@ use crate::family::Family;
 use crate::format::Format;
 use crate::language::Language;
 use crate::lexicon::LexiconStyle;
-use crate::word_table::WordTable;
 use core::convert::identity;
 use core::error::Error;
 use gumdrop::Options;
@@ -48,28 +48,6 @@ fn show_usage<Command: Options>(program: &str, selected_command: Option<&str>, o
 
 trait DoIt {
     fn doit<FamilyCreator: FnOnce() -> Result<Family, ElbieError>>(&self, family: FamilyCreator, language: Option<String>, output: &mut impl Write) -> Result<bool, Box<dyn Error>>;
-}
-
-fn read_words(words: &[String], files: &[String], read_stdin: bool) -> Result<WordTable, Box<dyn Error>> {
-    let stdin_count = usize::from(read_stdin) + files.iter().filter(|file| file.as_str() == "-").count();
-    if stdin_count > 1 {
-        return Err("Specify standard input only once, using either --stdin or --file -.".into());
-    }
-
-    let mut table = WordTable::default();
-    table.add_words(words);
-    if read_stdin {
-        table.add_lines(io::stdin().lock()).map_err(|err| format!("Error reading standard input: {err}"))?;
-    }
-    for file in files {
-        let data = if file == "-" {
-            WordTable::read_csv(io::stdin().lock())?
-        } else {
-            WordTable::read(file)?
-        };
-        table.combine_with(data);
-    }
-    Ok(table)
 }
 
 #[derive(Options)]
@@ -110,7 +88,7 @@ impl DoIt for GenerateWords {
 }
 
 #[derive(Options)]
-/// Validate a list of words for a language, verifying that it would be possible to generate them. Pass a list of words to process at the end of the command. Options allow getting more detail about the validation. When validating from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
+/// Validate a list of words for a language, verifying that it would be possible to generate them. Pass a list of words to process at the end of the command, or use the '--file' or '--stdin' options. Options allow getting more detail about the validation. When validating from stdin words are delimited by line. When validating from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
 pub struct ValidateWords {
     #[options(no_short)]
     /// Traces the validation through all branches and patterns
@@ -125,11 +103,11 @@ pub struct ValidateWords {
     /// Changes the format of grid output. Values include "plain", "terminal", "markdown", "html", "json", and "csv".
     format: Format,
 
-    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
+    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
     #[options(no_short)]
-    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    /// Read additional words from stdin line by line
     stdin: bool,
 
     #[options(free)]
@@ -246,7 +224,7 @@ impl DoIt for ShowSpelling {
 /// Loads a lexicon of words in CSV format for a language, expecting legal phonemes, and prints out a formatted listing. Requires a file name to load and an orthography index to spell the main entries. Options allow controlling the output format and style. The format specifies the markup format for the output. The style specifies whether a list or a table is required. The input CSV must have a "word" column containing the phonetic transcription of the word, and a "definition" column containing arbitrary text.
 pub struct FormatLexicon {
     #[options(required)]
-    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
+    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
     #[options(required)]
@@ -292,7 +270,7 @@ impl DoIt for FormatLexicon {
 }
 
 #[derive(Options)]
-/// Transforms words from a source language to another. Options allow for control of validating the words after transformation. When transforming from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
+/// Transforms words from a source language to another. Pass words to transform at the end of the command line, or use '--file' or '--stdin'. Options allow for control of validating the words after transformation. Words passed through stdin are delimited by line. When transforming from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
 pub struct Transform {
     #[options(required)]
     /// The target transformation. Used to lookup the transformation even if dont_validate is true.
@@ -319,11 +297,11 @@ pub struct Transform {
     /// Changes the format of grid output. Values include "plain", "terminal", "markdown", "html", "json", and "csv".
     format: Format,
 
-    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
+    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
     #[options(no_short)]
-    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    /// Read additional words from stdin line by line
     stdin: bool,
 
     /// Also emit trasncriptions in the following orthography index (multiple orthographies can be included, specify "all" to show all orthographies)
@@ -429,13 +407,13 @@ impl DoIt for ShowInformation {
 }
 
 #[derive(Options)]
-/// Analyze the phoneme patterns in a list of words. This analysis will provide information about clusters of similar phonemes (such as Consonants and Vowels), as well as provide stats on what classes of phonemes appear after each other. Configuration of set names that define the classes is built in code, but a default configuration based on consonants, vowels and the phoneme tables in the language can also be used. Output is a free-form list of tree-based data, it's not a table so it can't be formatted.
+/// Analyze the phoneme patterns in a list of words. This analysis will provide information about clusters of similar phonemes (such as Consonants and Vowels), as well as provide stats on what classes of phonemes appear after each other. Configuration of set names that define the classes is built in code, but a default configuration based on consonants, vowels and the phoneme tables in the language can also be used. Output is a free-form list of tree-based data, it's not a table so it can't be formatted. Pass words to analyze at the end of the command line, or use '--file' or '--stdin'. Words passed through stdin are delimited by line.
 pub struct Analyze {
-    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
+    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
     #[options(no_short)]
-    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    /// Read additional words from stdin line by line
     stdin: bool,
 
     #[options(free)]

@@ -17,6 +17,7 @@ use crate::word_table::WordTable;
 use core::error::Error;
 use core::num::ParseIntError;
 use core::str::FromStr;
+use std::io;
 use std::io::Write;
 
 pub(crate) enum ValidateOption {
@@ -364,4 +365,17 @@ pub(crate) fn analyze_words(from: &Language, words: &WordTable, output: &mut imp
     writeln!(output, "{analysis}")?;
 
     Ok(())
+}
+
+pub(crate) fn read_words(words: &[String], files: &[String], read_stdin: bool) -> Result<WordTable, Box<dyn Error>> {
+    let mut table = WordTable::default();
+    table.add_words(words);
+    if read_stdin {
+        table.read_lines(io::stdin().lock()).map_err(|err| format!("Error reading standard input: {err}"))?;
+    }
+    for file in files {
+        let data = WordTable::read_csv_from_path(file)?;
+        table.combine_with(data);
+    }
+    Ok(table)
 }
