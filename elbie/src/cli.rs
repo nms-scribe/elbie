@@ -50,6 +50,28 @@ trait DoIt {
     fn doit<FamilyCreator: FnOnce() -> Result<Family, ElbieError>>(&self, family: FamilyCreator, language: Option<String>, output: &mut impl Write) -> Result<bool, Box<dyn Error>>;
 }
 
+fn read_words(words: &[String], files: &[String], read_stdin: bool) -> Result<WordTable, Box<dyn Error>> {
+    let stdin_count = usize::from(read_stdin) + files.iter().filter(|file| file.as_str() == "-").count();
+    if stdin_count > 1 {
+        return Err("Specify standard input only once, using either --stdin or --file -.".into());
+    }
+
+    let mut table = WordTable::default();
+    table.add_words(words);
+    if read_stdin {
+        table.add_lines(io::stdin().lock()).map_err(|err| format!("Error reading standard input: {err}"))?;
+    }
+    for file in files {
+        let data = if file == "-" {
+            WordTable::read_csv(io::stdin().lock())?
+        } else {
+            WordTable::read(file)?
+        };
+        table.combine_with(data);
+    }
+    Ok(table)
+}
+
 #[derive(Options)]
 /// Generates words for a language. Options allow specifying the count and the output format.
 pub struct GenerateWords {
@@ -103,8 +125,12 @@ pub struct ValidateWords {
     /// Changes the format of grid output. Values include "plain", "terminal", "markdown", "html", "json", and "csv".
     format: Format,
 
-    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
+    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
     file: Vec<String>,
+
+    #[options(no_short)]
+    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    stdin: bool,
 
     #[options(free)]
     /// Words to validate
@@ -119,14 +145,7 @@ impl DoIt for ValidateWords {
 
         let language = family.get_language_or_default(language.as_deref())?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to validate.".into());
@@ -227,7 +246,7 @@ impl DoIt for ShowSpelling {
 /// Loads a lexicon of words in CSV format for a language, expecting legal phonemes, and prints out a formatted listing. Requires a file name to load and an orthography index to spell the main entries. Options allow controlling the output format and style. The format specifies the markup format for the output. The style specifies whether a list or a table is required. The input CSV must have a "word" column containing the phonetic transcription of the word, and a "definition" column containing arbitrary text.
 pub struct FormatLexicon {
     #[options(required)]
-    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
+    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
     file: Vec<String>,
 
     #[options(required)]
@@ -264,18 +283,7 @@ impl DoIt for FormatLexicon {
 
         let language = family.get_language_or_default(language.as_deref())?;
 
-        let mut word_data = None::<WordTable>;
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            if let Some(word_data) = &mut word_data {
-                word_data.combine_with(data);
-            } else {
-                word_data = Some(data)
-            }
-        }
-
-        let word_data = word_data.ok_or("Please specify at least one file to load.")?;
+        let word_data = read_words(&[], &self.file, false)?;
 
         format_lexicon(grid_style, &self.style, language, &word_data, self.spelling, output)?;
 
@@ -311,8 +319,12 @@ pub struct Transform {
     /// Changes the format of grid output. Values include "plain", "terminal", "markdown", "html", "json", and "csv".
     format: Format,
 
-    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
+    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
     file: Vec<String>,
+
+    #[options(no_short)]
+    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    stdin: bool,
 
     /// Also emit trasncriptions in the following orthography index (multiple orthographies can be included, specify "all" to show all orthographies)
     #[options(no_short)]
@@ -336,14 +348,7 @@ impl DoIt for Transform {
 
         let transformations = family.get_transformations(source_language.name(), &self.target, !self.dont_validate)?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to transform.".into());
@@ -426,8 +431,12 @@ impl DoIt for ShowInformation {
 #[derive(Options)]
 /// Analyze the phoneme patterns in a list of words. This analysis will provide information about clusters of similar phonemes (such as Consonants and Vowels), as well as provide stats on what classes of phonemes appear after each other. Configuration of set names that define the classes is built in code, but a default configuration based on consonants, vowels and the phoneme tables in the language can also be used. Output is a free-form list of tree-based data, it's not a table so it can't be formatted.
 pub struct Analyze {
-    /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
+    /// Read CSV with a header. Use '-' for standard input. Repeat to merge files.
     file: Vec<String>,
+
+    #[options(no_short)]
+    /// Read one word per nonempty line from standard input, after positional words and before CSV files.
+    stdin: bool,
 
     #[options(free)]
     /// Words to analyze
@@ -444,14 +453,7 @@ impl DoIt for Analyze {
 
         let source_language = family.get_language(&source_language)?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to analyze.".into());
@@ -485,6 +487,7 @@ impl DoIt for FamilyShowUsage {
                 "spelling" => show_usage::<ShowSpelling>(program, Some(command), output)?,
                 "lexicon" => show_usage::<FormatLexicon>(program, Some(command), output)?,
                 "transform" => show_usage::<Transform>(program, Some(command), output)?,
+                "analyze" => show_usage::<Analyze>(program, Some(command), output)?,
                 "information" => show_usage::<ShowInformation>(program, Some(command), output)?,
                 "help" => show_usage::<Self>(program, Some(command), output)?,
                 command => {

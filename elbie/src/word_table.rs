@@ -10,7 +10,10 @@ use core::iter;
 use core::mem;
 use csv::Reader;
 use std::collections::HashMap;
+use std::fs::File;
 use std::io;
+use std::io::BufRead;
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 
@@ -54,7 +57,11 @@ pub(crate) struct WordTable {
 
 impl WordTable {
     pub(crate) fn read<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn Error>> {
-        let mut reader = Reader::from_path(path)?;
+        Self::read_csv(File::open(path)?)
+    }
+
+    pub(crate) fn read_csv(input: impl Read) -> Result<Self, Box<dyn Error>> {
+        let mut reader = Reader::from_reader(input);
         let headers = reader.headers()?.into_iter().map(ToOwned::to_owned).collect::<Vec<_>>();
         let mut attribute_names = Vec::new();
         let word_field = if headers.len() == 1 {
@@ -113,6 +120,17 @@ impl WordTable {
         for word in words {
             self.entries.push(WordTableEntry::new(word.clone()));
         }
+    }
+
+    pub(crate) fn add_lines(&mut self, input: impl BufRead) -> io::Result<()> {
+        for line in input.lines() {
+            let line = line?;
+            let word = line.trim().trim_matches('/');
+            if !word.is_empty() {
+                self.entries.push(WordTableEntry::new(word.to_owned()));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn add_attribute(&mut self, name: String) {

@@ -25,3 +25,26 @@ If you have a specific revision/commit hash of the crate that you would prefer:
 [dependencies]
 elbie = { git = "https://github.com/nms-scribe/elbie.git", rev = "5d729af" }
 ```
+
+### Reading words from standard input
+
+Use `--stdin` with `validate`, `transform` or `analyze` to read one word per line.
+The first line is a word, too. Blank lines are ignored, and words can be written
+as `mi` or `/mi/`. The command reads until the end of input before printing results.
+
+```sh
+printf 'mi\nbi\n' | cargo run -q -p goblin -- validate --stdin --format csv
+```
+
+For CSV with a header, use `--file -` with any of those commands or with `lexicon`.
+This keeps extra columns such as definitions and lets you pipe CSV output from
+one command into another.
+
+```sh
+cargo run -q -p goblin -- validate --format csv mi bi |
+    cargo run -q -p goblin -- transform --target plural --replace-word true --file -
+```
+
+Positional words come first, followed by `--stdin` lines and then `--file` inputs
+in the order given. Use standard input only once per command. To read a file
+literally named `-`, pass `--file ./-`.
