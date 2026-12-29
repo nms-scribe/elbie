@@ -4,6 +4,7 @@ use crate::cli_functions::ValidateOption;
 use crate::cli_functions::analyze_words;
 use crate::cli_functions::format_lexicon;
 use crate::cli_functions::generate_words;
+use crate::cli_functions::read_words;
 use crate::cli_functions::show_phonemes;
 use crate::cli_functions::show_spelling;
 use crate::cli_functions::transform_words;
@@ -13,7 +14,6 @@ use crate::family::Family;
 use crate::format::Format;
 use crate::language::Language;
 use crate::lexicon::LexiconStyle;
-use crate::word_table::WordTable;
 use core::convert::identity;
 use core::error::Error;
 use gumdrop::Options;
@@ -88,7 +88,7 @@ impl DoIt for GenerateWords {
 }
 
 #[derive(Options)]
-/// Validate a list of words for a language, verifying that it would be possible to generate them. Pass a list of words to process at the end of the command. Options allow getting more detail about the validation. When validating from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
+/// Validate a list of words for a language, verifying that it would be possible to generate them. Pass a list of words to process at the end of the command, or use the '--file' or '--stdin' options. Options allow getting more detail about the validation. When validating from stdin words are delimited by line. When validating from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
 pub struct ValidateWords {
     #[options(no_short)]
     /// Traces the validation through all branches and patterns
@@ -106,6 +106,10 @@ pub struct ValidateWords {
     /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
+    #[options(no_short)]
+    /// Read additional words from stdin line by line
+    stdin: bool,
+
     #[options(free)]
     /// Words to validate
     words: Vec<String>
@@ -119,14 +123,7 @@ impl DoIt for ValidateWords {
 
         let language = family.get_language_or_default(language.as_deref())?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to validate.".into());
@@ -264,18 +261,7 @@ impl DoIt for FormatLexicon {
 
         let language = family.get_language_or_default(language.as_deref())?;
 
-        let mut word_data = None::<WordTable>;
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            if let Some(word_data) = &mut word_data {
-                word_data.combine_with(data);
-            } else {
-                word_data = Some(data)
-            }
-        }
-
-        let word_data = word_data.ok_or("Please specify at least one file to load.")?;
+        let word_data = read_words(&[], &self.file, false)?;
 
         format_lexicon(grid_style, &self.style, language, &word_data, self.spelling, output)?;
 
@@ -284,7 +270,7 @@ impl DoIt for FormatLexicon {
 }
 
 #[derive(Options)]
-/// Transforms words from a source language to another. Options allow for control of validating the words after transformation. When transforming from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
+/// Transforms words from a source language to another. Pass words to transform at the end of the command line, or use '--file' or '--stdin'. Options allow for control of validating the words after transformation. Words passed through stdin are delimited by line. When transforming from a file, the file should be in CSV format, with a header indicating field names. If there is more than one field, the one named "word" will be used.
 pub struct Transform {
     #[options(required)]
     /// The target transformation. Used to lookup the transformation even if dont_validate is true.
@@ -314,6 +300,10 @@ pub struct Transform {
     /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
 
+    #[options(no_short)]
+    /// Read additional words from stdin line by line
+    stdin: bool,
+
     /// Also emit trasncriptions in the following orthography index (multiple orthographies can be included, specify "all" to show all orthographies)
     #[options(no_short)]
     spelling: Vec<OrthographyIndex>,
@@ -336,14 +326,7 @@ impl DoIt for Transform {
 
         let transformations = family.get_transformations(source_language.name(), &self.target, !self.dont_validate)?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to transform.".into());
@@ -424,10 +407,14 @@ impl DoIt for ShowInformation {
 }
 
 #[derive(Options)]
-/// Analyze the phoneme patterns in a list of words. This analysis will provide information about clusters of similar phonemes (such as Consonants and Vowels), as well as provide stats on what classes of phonemes appear after each other. Configuration of set names that define the classes is built in code, but a default configuration based on consonants, vowels and the phoneme tables in the language can also be used. Output is a free-form list of tree-based data, it's not a table so it can't be formatted.
+/// Analyze the phoneme patterns in a list of words. This analysis will provide information about clusters of similar phonemes (such as Consonants and Vowels), as well as provide stats on what classes of phonemes appear after each other. Configuration of set names that define the classes is built in code, but a default configuration based on consonants, vowels and the phoneme tables in the language can also be used. Output is a free-form list of tree-based data, it's not a table so it can't be formatted. Pass words to analyze at the end of the command line, or use '--file' or '--stdin'. Words passed through stdin are delimited by line.
 pub struct Analyze {
     /// Read the list of words from CSV files, can be specified multiple times to merge multiple files.
     file: Vec<String>,
+
+    #[options(no_short)]
+    /// Read additional words from stdin line by line
+    stdin: bool,
 
     #[options(free)]
     /// Words to analyze
@@ -444,14 +431,7 @@ impl DoIt for Analyze {
 
         let source_language = family.get_language(&source_language)?;
 
-        let mut word_data = WordTable::default();
-
-        word_data.add_words(&self.words);
-
-        for file in &self.file {
-            let data = WordTable::read(file)?;
-            word_data.combine_with(data);
-        }
+        let word_data = read_words(&self.words, &self.file, self.stdin)?;
 
         if word_data.is_empty() {
             return Err("Please specify words to analyze.".into());
@@ -485,6 +465,7 @@ impl DoIt for FamilyShowUsage {
                 "spelling" => show_usage::<ShowSpelling>(program, Some(command), output)?,
                 "lexicon" => show_usage::<FormatLexicon>(program, Some(command), output)?,
                 "transform" => show_usage::<Transform>(program, Some(command), output)?,
+                "analyze" => show_usage::<Analyze>(program, Some(command), output)?,
                 "information" => show_usage::<ShowInformation>(program, Some(command), output)?,
                 "help" => show_usage::<Self>(program, Some(command), output)?,
                 command => {

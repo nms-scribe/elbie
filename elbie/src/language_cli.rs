@@ -176,7 +176,7 @@ pub fn run<ArgItem: AsRef<str>, Args: Iterator<Item = ArgItem>>(args: &mut Args,
                 Command::ShowSpelling(columns) => show_spelling(arguments.grid_style.as_ref(), &language, columns, output),
                 Command::ProcessLexicon(path, ortho_index) => {
                     // NOTE: I'm doing an expect here because this whole 'run' function is deprecated anyway, so I'm not going to change it's signature.
-                    let Ok(words_data) = WordTable::read(&path) else {
+                    let Ok(words_data) = WordTable::read_csv_from_path(&path) else {
                         eprintln!("!!! Couldn't read input lexicon");
                         process::exit(1);
                     };
