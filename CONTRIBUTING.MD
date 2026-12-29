@@ -1,6 +1,7 @@
 If you wish to contribute to this repository, please install the git hook scripts in `install-git-hooks`. Set up rustfmt so that it runs the nightly version `cargo +nightly fmt`, and uses the configuration file in `rustfmt.toml` (which should be automatic).
 
 A few requirements:
+* No AI should be used, even for tests and documentation. This is a fun project for humans, don't take that fun away from the humans.
 * The style settings in `rustfmt.toml` aren't negotiable, but there may be some changes in the future as that tool improves and offers better configuration.
 * The scripts above will enforce this, but before pushing, your repository is to be clean, clippy must be happy, and rustfmt must be complete.
 * `.gitignore` is checked into the repository, this ensures noone accidentally checks in `target` or other build artifacts. 
